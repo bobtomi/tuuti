@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>究極の画像通知送信機</title>
+    <style>
+        /* 見た目を使いやすく整えています */
+        body { font-family: 'Helvetica Neue', Arial, sans-serif; background: #eef2f7; padding: 40px 20px; display: flex; justify-content: center; }
+        .app-container { background: white; padding: 30px; border-radius: 20px; box-shadow: 0 10px 25px rgba(0,0,0,0.1); width: 100%; max-width: 500px; }
+        h1 { font-size: 22px; color: #333; margin-bottom: 25px; text-align: center; border-bottom: 3px solid #007bff; padding-bottom: 10px; }
+        
+        .field { margin-bottom: 20px; }
+        label { display: block; font-size: 14px; font-weight: bold; margin-bottom: 8px; color: #555; }
+        input[type="text"], input[type="number"], textarea { 
+            width: 100%; padding: 12px; border: 1px solid #ddd; border-radius: 10px; box-sizing: border-box; font-size: 15px;
+        }
+        
+        /* ファイル選択エリア */
+        .file-upload { 
+            border: 2px dashed #bbb; padding: 20px; border-radius: 10px; text-align: center; cursor: pointer; background: #fafafa; transition: 0.3s;
+        }
+        .file-upload:hover { border-color: #007bff; background: #f0f7ff; }
+        #preview-img { max-width: 100%; border-radius: 8px; margin-top: 15px; display: none; box-shadow: 0 4px 10px rgba(0,0,0,0.1); }
+
+        button { 
+            width: 100%; padding: 16px; background: #007bff; color: white; border: none; border-radius: 10px; 
+            font-size: 18px; font-weight: bold; cursor: pointer; transition: 0.3s; margin-top: 10px;
+        }
+        button:hover { background: #0056b3; transform: translateY(-2px); }
+        .hint { font-size: 12px; color: #888; margin-top: 15px; line-height: 1.5; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <h1>通知詳細設定マネージャー</h1>
+
+    <div class="field">
+        <label>通知タイトル</label>
+        <input type="text" id="notif-title" placeholder="例: 重要なリマインド">
+    </div>
+
+    <div class="field">
+        <label>通知のメッセージ本文</label>
+        <textarea id="notif-body" rows="3" placeholder="通知に表示したい文章を書いてください"></textarea>
+    </div>
+
+    <div class="field">
+        <label>表示する画像 (PCから選択)</label>
+        <div class="file-upload" onclick="document.getElementById('file-input').click()">
+            <span id="upload-label">ここをクリックして画像を選択</span>
+            <input type="file" id="file-input" accept="image/*" style="display:none">
+            <img id="preview-img" alt="プレビュー">
+        </div>
+    </div>
+
+    <div class="field">
+        <label>送信タイマー (秒後に通知)</label>
+        <input type="number" id="notif-delay" value="5" min="0">
+    </div>
+
+    <button id="send-btn">通知をスケジュールする</button>
+
+    <div class="hint">
+        ※ボタンを押したあと、ブラウザのタブを閉じても指定秒数後に通知が届きます。<br>
+        ※初回はブラウザから「通知の許可」を求められるので「許可」を選択してください。
+    </div>
+</div>
+
+<script>
+    /**
+     * JavaScript メイン処理
+     */
+    let base64Image = ""; // 選択された画像を保持する変数
+
+    // 1. サービスワーカー（裏方）を登録する
+    if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+            navigator.serviceWorker.register('sw.js')
+                .then(reg => console.log('Service Worker 登録完了:', reg.scope))
+                .catch(err => console.error('Service Worker 登録失敗:', err));
+        });
+    }
+
+    // 2. PCの画像ファイルが選択された時の動き
+    document.getElementById('file-input').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = function(event) {
+            // 画像をデータ形式(Base64)に変換して変数に保存
+            base64Image = event.target.result;
+            
+            // 画面にプレビューを表示
+            const img = document.getElementById('preview-img');
+            img.src = base64Image;
+            img.style.display = "block";
+            document.getElementById('upload-label').innerText = "画像を変更する";
+        };
+        reader.readAsDataURL(file);
+    });
+
+    // 3. 送信ボタンが押された時の動き
+    document.getElementById('send-btn').addEventListener('click', async () => {
+        // 通知の許可状態を確認
+        const permission = await Notification.requestPermission();
+        
+        if (permission !== 'granted') {
+            alert('通知が許可されていません。ブラウザの設定を変更してください。');
+            return;
+        }
+
+        // 各入力を取得
+        const title = document.getElementById('notif-title').value || "無題の通知";
+        const body = document.getElementById('notif-body').value || "本文メッセージはありません。";
+        const delay = parseInt(document.getElementById('notif-delay').value) * 1000;
+
+        alert(`${delay/1000}秒後に通知を送ります。タブを閉じてもOKです。`);
+
+        // 指定秒数後に「サービスワーカー」を使って通知を表示
+        setTimeout(async () => {
+            const registration = await navigator.serviceWorker.ready;
+            
+            // 通知のオプション設定
+            const options = {
+                body: body,
+                image: base64Image, // メイン画像（PCから選んだもの）
+                icon: base64Image,  // 小さいアイコン（同上）
+                badge: base64Image, // スマホ等のステータスバー用
+                vibrate: [200, 100, 200], // 振動パターン
+                tag: 'unique-notification-id', // 同じIDなら通知を上書きする
+                data: {
+                    clickUrl: window.location.href // クリック時に開くURLを保存
+                }
+            };
+
+            registration.showNotification(title, options);
+        }, delay);
+    });
+</script>
+
+</body>
+</html>
